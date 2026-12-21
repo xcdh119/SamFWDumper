@@ -64,35 +64,71 @@ if url.hostname in ('drive.google.com', 'drive.usercontent.google.com', 'docs.go
     print(ident)
 PYTHON
 )
-if [[ -n "$DRIVE_ID" ]]; then
-  echo 'Downloading via Google Drive API v3 (OAuth)...'
-  python3 - "$DRIVE_ID" "$DOWNLOAD_DIR/files" <<'PYTHON'
-import json, os, pathlib, re, shutil, sys, time
+if [[ -z "$DRIVE_ID" ]]; then
+  unset GDRIVE_CLIENT_ID GDRIVE_CLIENT_SECRET GDRIVE_REFRESH_TOKEN
+fi
+FIRMWARE_URL="$URL" python3 - "$DRIVE_ID" "$DOWNLOAD_DIR/files" <<'PYTHON'
+import json, os, pathlib, re, sys, time
+from urllib.parse import unquote
 from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit, parse_qs
 from urllib.request import Request, urlopen
 
 file_id, directory = sys.argv[1:]
-keys = ('GDRIVE_CLIENT_ID', 'GDRIVE_CLIENT_SECRET', 'GDRIVE_REFRESH_TOKEN')
-missing = [k for k in keys if not os.getenv(k)]
-if missing:
-    sys.exit('Configure GitHub Actions repository secrets: ' + ', '.join(missing))
 
 
-def fetch(req, dest=None):
+def readable(n):
+    for unit in ('B', 'KiB', 'MiB', 'GiB', 'TiB'):
+        if n < 1024 or unit == 'TiB':
+            return f'{n:.2f} {unit}'
+        n /= 1024
+
+
+def transfer(response, dest, expected):
+    length = int(response.headers.get('Content-Length') or 0)
+    total = expected or length
+    label = readable(total) if total else '未知'
+    print(f'开始下载 | 文件大小：{label}', flush=True)
+    started = last = time.monotonic()
+    done = previous = 0
+    with dest.open('wb') as out:
+        while chunk := response.read(1024 * 1024):
+            done += out.write(chunk)
+            now = time.monotonic()
+            if now - last < 10 or (total and done >= total):
+                continue
+            speed = (done - previous) / (now - last)
+            line = f'已下载 {readable(done)} | {readable(speed)}/s'
+            if total:
+                seconds = max(1, round((total - done) / speed))
+                eta = f'{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}'
+                percent = min(99.9, 100 * done / total)
+                line = f'已下载 {readable(done)} / {label} | {percent:.1f}% | {readable(speed)}/s | 预计剩余 {eta}'
+            print(line, flush=True)
+            last, previous = now, done
+    if not done or (total and done != total) or (length and done != length):
+        raise ConnectionError('Incomplete download')
+    elapsed = max(time.monotonic() - started, 0.001)
+    print(f'传输结束 | {readable(done)} | 100% | 平均 {readable(done / elapsed)}/s | 正在校验 ZIP', flush=True)
+
+
+def fetch(req, dest=None, expected=0):
     for attempt in range(3):
         try:
             with urlopen(req, timeout=120) as response:
                 if dest is None:
                     return json.load(response)
-                with dest.open('wb') as out:
-                    shutil.copyfileobj(response, out, 1024 * 1024)
-                    size = response.headers.get('Content-Length')
-                    if size and out.tell() != int(size):
-                        raise ConnectionError('Incomplete download')
+                if not file_id:
+                    fallback = unquote(urlsplit(response.geturl()).path.split('/')[-1])
+                    name = response.headers.get_filename() or fallback
+                    name = re.sub(r'[^A-Za-z0-9_.-]', '_', name).strip('.')[:220]
+                    dest = pathlib.Path(directory) / (name or 'firmware.zip')
+                transfer(response, dest, expected)
                 return
         except HTTPError as exc:
+            if not file_id and (exc.code not in (429, 500, 502, 503, 504) or attempt == 2):
+                sys.exit(f'Direct download HTTP {exc.code}. Check link and access.')
             try:
                 error = json.loads(exc.read(65536)).get('error')
                 reason = error if isinstance(error, str) else error['errors'][0]['reason']
@@ -110,8 +146,21 @@ def fetch(req, dest=None):
                 sys.exit(f'Google API HTTP {exc.code}: {reason}. {hint}')
         except (URLError, TimeoutError, ConnectionError, IncompleteRead):
             if attempt == 2:
-                sys.exit('Google API network failure after three attempts')
+                sys.exit('Network failure or incomplete response after three attempts')
+        print(f'传输中断或服务暂不可用，准备重新请求（第 {attempt + 2}/3 次）', flush=True)
         time.sleep(2 ** attempt)
+
+
+if not file_id:
+    print('Downloading via direct link...', flush=True)
+    fetch(Request(os.environ['FIRMWARE_URL']), pathlib.Path(directory) / 'firmware.zip')
+    sys.exit(0)
+
+print('Downloading via Google Drive API v3 (OAuth)...', flush=True)
+keys = ('GDRIVE_CLIENT_ID', 'GDRIVE_CLIENT_SECRET', 'GDRIVE_REFRESH_TOKEN')
+missing = [k for k in keys if not os.getenv(k)]
+if missing:
+    sys.exit('Configure GitHub Actions repository secrets: ' + ', '.join(missing))
 
 
 form = dict(zip(('client_id', 'client_secret', 'refresh_token'), (os.environ[k] for k in keys)))
@@ -137,17 +186,8 @@ if not meta.get('capabilities', {}).get('canDownload', True):
     sys.exit('Drive account does not have download permission')
 name = re.sub(r'[^A-Za-z0-9_.-]', '_', meta['name']).strip('.')[:220] or 'firmware.zip'
 dest = pathlib.Path(directory) / name
-fetch(drive_request('alt=media'), dest)
-if 'size' in meta and dest.stat().st_size != int(meta['size']):
-    sys.exit('Incomplete Google Drive file')
+fetch(drive_request('alt=media'), dest, int(meta.get('size') or 0))
 PYTHON
-else
-  unset GDRIVE_CLIENT_ID GDRIVE_CLIENT_SECRET GDRIVE_REFRESH_TOKEN
-  wget -q --tries=3 --timeout=90 --retry-on-http-error=429,500,502,503,504 \
-    --content-disposition -P "$DOWNLOAD_DIR/files" -- "$URL" || {
-    echo 'Direct download failed; check URL, expiry and network access.'; exit 1;
-  }
-fi
 unset GDRIVE_CLIENT_ID GDRIVE_CLIENT_SECRET GDRIVE_REFRESH_TOKEN
 ZIP_PATH=$(python3 - "$DOWNLOAD_DIR/files" <<'PYTHON'
 import pathlib, sys, zipfile
