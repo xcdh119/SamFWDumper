@@ -1,174 +1,131 @@
-![Banner](banner.png)
+# SamFWDumper｜从三星固件里提取镜像
 
-# SamFWDumper
+把三星完整固件的 **ZIP 下载链接**粘贴到 GitHub，服务器就会帮你下载、解压，再把选中的文件打包给你。电脑不用装开发工具，也不用连接手机。**这不是刷机工具，不会修改手机。**
 
-A free tool that downloads Samsung firmware and pulls out the parts you need. No software to install, it all runs in your browser through GitHub Actions.
+[开始提取](https://github.com/xcdh119/SamFWDumper/actions/workflows/dump.yml) · [查看提取结果](https://github.com/xcdh119/SamFWDumper/releases) · [第一次用 Google 云端硬盘？先点这里](#drive)
 
-## What This Actually Means
+> [!WARNING]
+> 只处理你有权使用和发布的固件。公开仓库的运行记录和发布结果可能被任何人看到。不要粘贴带登录凭据、临时令牌的长链接。即使仓库是私有的，上传到 GoFile 的文件也不受 GitHub 仓库权限保护。
 
-You know those big firmware files from SamFW? This tool:
-- Downloads that file for you
-- Opens it up
-- Grabs only what you asked for
-- Gives you a download link
+## 第一步：准备一个链接
 
-You don't need a powerful computer. You don't need to install anything. GitHub's servers do all the work.
+- **普通下载地址**：点开就能直接下载完整固件 ZIP。需要登录、输入验证码或点击广告的介绍页不算直链。普通直链不用配置 Google。
+- **Google Drive（谷歌云端硬盘）**：在文件旁点「⋮」→「分享」→「复制链接」。选文件，不要选文件夹。链接通常像 `https://drive.google.com/file/d/文件编号/view`。第一次用要先完成下方的[授权设置](#drive)，即使是公开文件也一样。授权账号必须有下载权限，不用把私人文件改成公开。
 
----
+## 第二步：让 GitHub 开始工作
 
-## Before You Start
+1. 登录有仓库写入权限的 GitHub 账号，打开 [Images Extractor（提取镜像）](https://github.com/xcdh119/SamFWDumper/actions/workflows/dump.yml)。不要选旁边的 System Files Extractor，那是另一个任务。
+2. 点右边 **Run workflow（运行工作流）** 展开表单，分支保留 `main`。
+3. 把链接粘贴到 **Firmware ZIP URL**。第一次使用，其他选项保持下表默认值即可。
+4. 点表单底部绿色的 **Run workflow**。回到任务列表，点最上面这一次，再点 **dump** 查看进度。黄色表示等待或运行中，绿色对勾表示成功，红叉表示失败。任务开始后可以关闭网页。
 
-- Click the **Fork** button at the top right of this page and click fork to ur git account
-- Go to the **Actions** tab on your fork. If workflows are disabled, click **"I understand my workflows"**
-
-Done. You only do this once.
-
----
-
-## How to Get a Firmware Link
-
-Before using this tool, you need a direct download link from SamFW. Here's how:
-
-1. Go to [samfw.com](https://samfw.com) and search for your device, you can type the model number (e.g., `SM-S918B`) or the device name (e.g., `S23 Ultra`), then pick your region/CSC (e.g., `EUX`)
-
-2. Choose the firmware version, then click the red button **"Download SamFW Server"**
-
-3. Wait a moment, a **"Download"** button will appear. Click it, then **cancel the download immediately**
-
-4. Now right-click the same **"Download"** button again (or long-press if you're on Android) and select **"Copy link address"**
-
-That link is what you'll paste into the workflow.
-
----
-
-## Two Ways to Use It
-
-| | **Images Extractor** | **System Files Extractor** |
+| 页面选项 | 默认值 | 怎么选 |
 |---|---|---|
-| **Gets you** | Raw partition images | Files & folders from firmware |
-| **Use when** | Flash, inspect, or mod an image | Grab apps, configs, files from system |
+| Compression level（压缩等级） | `0` | 最快，仍然会压缩。数字越大通常越慢 |
+| Upload destination（保存位置） | `github releases` | 在仓库发布页下载。改选 `gofile` 会上传到第三方网盘 |
+| `vendor_boot.img` | 已勾选 | 厂商启动镜像 |
+| `boot.img` | 已勾选 | 启动镜像 |
+| `init_boot.img` | 已勾选 | 初始启动镜像 |
+| `dtbo.img` | 已勾选 | 硬件配置镜像 |
 
-**Steps (same for both):**
-- Go to **Actions** → pick your workflow above
-- Paste your SamFW link
-- Pick compression 0~9 (0 = fast but big file, 9 = slow but small file)
-- Choose upload destination (GoFile or GitHub Releases)
-- Tick what you want (see below)
-- Hit **Run workflow**. Wait a few minutes. Download link appears.
+只需要一个文件，就取消另外三个勾。至少留一个。不同机型不一定包含全部四项，绿色对勾不代表四个文件都存在。
 
----
+## 第三步：取回文件
 
-**Images Extractor** - which partitions can you grab?
+打开 [Releases（发布页）](https://github.com/xcdh119/SamFWDumper/releases)，核对时间和固件版本，再展开 **Assets（附件）**。点需要的 `.img.xz` 文件，解压一次才是 `.img`；如果已经是 `.img`，不用再解压。Windows 可用 [7-Zip](https://www.7-zip.org/)，Mac 可用 [Keka](https://www.keka.io/)。不要下载 **Source code**，那是工具的源代码。
 
-`boot` `dtbo` `init_boot` `odm` `odm_dlkm` `product` `recovery` `system` `system_dlkm` `system_ext` `vbmeta` `vbmeta_system` `vendor` `vendor_boot` `vendor_dlkm`
+选择 GoFile 时，请查看发布说明或 `links.txt` 里的链接。即使选择 GitHub Releases，当前脚本也会把超过 2 GiB 的单个附件发到 GoFile。不能接受第三方存储时，不要用这个流程处理敏感文件。
 
----
+<a id="drive"></a>
+## 第一次使用 Google Drive：给 GitHub 下载权限
 
-**System Files Extractor** - which files and folders can you pull?
+**目标：把三项授权信息分别保存到 GitHub 的保险箱（Secrets）。** 以后只贴分享链接，工作流会自动更新短期访问令牌。授权不是解除限额，Google 仍然可以限制下载。
 
-| | What's inside |
+> [!IMPORTANT]
+> 下方的只读权限可读取账号有权访问的所有 Drive 文件，不限于这一个固件。建议用专用 Google 账号，只分享需要的固件给它。仅向可信人员开放仓库写权限。不要将密钥发给别人、写进代码、贴到运行表单或截图分享。
+
+### A. 打开 Google 的下载接口
+
+1. 用准备下载固件的账号打开 [Google Cloud 控制台](https://console.cloud.google.com/)，点页面顶部的项目选择框 → **新建项目**，名称可填 `SamFWDumper`。创建后选中这个项目，下面所有操作都在同一个项目中完成。
+2. 打开 [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)，点 **启用**。如果显示「管理」，说明已经开启。
+3. 打开 [Google Auth Platform](https://console.cloud.google.com/auth/overview)。首次使用点「开始」，应用名称可填 `SamFWDumper`，支持邮箱和联系邮箱填自己的邮箱。个人账号选择「外部」。按提示完成创建。
+4. 在「受众群体 / Audience」中，如果状态为「测试」，在「测试用户」里添加你下载文件用的 Google 邮箱并保存。在「数据访问 / Data Access」→「添加或移除范围」搜索并选择 `https://www.googleapis.com/auth/drive.readonly`，更新并保存。
+
+### B. 拿到前两项：客户端 ID 和客户端密钥
+
+1. 打开 [客户端 / Clients](https://console.cloud.google.com/auth/clients)，点击「创建客户端」，应用类型选 **Web 应用**。
+2. 找到 **已获授权的重定向 URI**（不是 JavaScript 来源），点「添加 URI」，原样粘贴下面一行，末尾不要加斜杠：
+
+```text
+https://developers.google.com/oauthplayground
+```
+
+3. 点「创建」。安全保存 **Client ID（客户端 ID）** 和 **Client Secret（客户端密钥）**。若提示密钥只显示一次，请在关闭窗口前保存好。
+
+### C. 拿到第三项：刷新令牌
+
+1. 打开 Google 官方 [OAuth 2.0 Playground](https://developers.google.com/oauthplayground/)，点右上角齿轮。**Access type** 选 `Offline`，勾选 **Use your own OAuth credentials**，填入上一步的 ID 和密钥，关闭设置面板。
+2. 在左侧 **Step 1** 下方的输入框粘贴这一整行：
+
+```text
+https://www.googleapis.com/auth/drive.readonly
+```
+
+3. 点 **Authorize APIs**，选有权下载固件的 Google 账号。确认是自己刚创建的应用和只读权限，再按 Google 提示完成授权。若被拒绝，检查测试用户和账号政策。
+4. 回到 **Step 2**，点 **Exchange authorization code for tokens**。复制 **Refresh token**，不是 **Access token**。如果没有刷新令牌，检查齿轮里的 `Offline`，选择强制显示同意页面后重新授权。
+
+### D. 把三项分别放进 GitHub
+
+打开 [本仓库的 Actions Secrets 设置](https://github.com/xcdh119/SamFWDumper/settings/secrets/actions)。点击 **New repository secret**，在 **Name** 填左边的英文名，**Secret** 粘贴右边对应的值，点 **Add secret**。重复三次，每次只存一项。
+
+| Name（照抄） | Secret（填自己的值） |
 |---|---|
-| `app` | Preinstalled apps (APKs) |
-| `bin` | System binaries |
-| `cameradata` | Camera tuning files |
-| `etc` | Configs and permissions |
-| `lib` | 32-bit libraries |
-| `lib64` | 64-bit libraries |
-| `media` | Sounds, fonts, boot animation |
-| `priv-app` | Privileged system apps |
-| `saiv` | Samsung AI Vision stuff |
-| `config` | XML configs |
-| `super config` | Super image metadata (for repacking) |
-| `build.prop` | Device info and fingerprint |
-| `framework-res RRO` | Overlay APK from product partition |
-| `PIT file` | Partition table from CSC |
-| `wallpaper-res.apk` | Wallpaper APK from priv-app |
+| `GDRIVE_CLIENT_ID` | B 步的 Client ID |
+| `GDRIVE_CLIENT_SECRET` | B 步的 Client Secret |
+| `GDRIVE_REFRESH_TOKEN` | C 步的 Refresh token |
 
-## What's Happening Behind the Scenes
+保存后只能看到名称是正常的。确认三个名字都在，再回到[提取页面](https://github.com/xcdh119/SamFWDumper/actions/workflows/dump.yml)运行。不再使用时，可在 [Google 账号授权管理](https://myaccount.google.com/connections) 撤销授权，并删除对应的三个 Secrets。
 
-1. Downloads the firmware zip
-2. Unzips it, finds the AP tar (and CSC when extracting PIT)
-3. Checks for dynamic partitions and unpacks super.img if found
-4. Grabs exactly what you selected, nothing extra
-5. Packages everything as `.xz` or `.tar.xz`
-6. Uploads to **GitHub Releases** or **GoFile** and gives you a link
+## 出现红叉怎么办？
 
-Works on both legacy and modern Samsung devices. If the device uses A/B slots, partition names are kept untouched (`_a` and `_b`).
+点开失败的任务 → **dump** → 展开带红叉的步骤，读最后几行。不要只看 `exit code 1`，具体原因通常在它上面。
 
-## License
+| 看到的内容 | 下一步 |
+|---|---|
+| 找不到 Run workflow | 确认已登录、仓库已启用 Actions、你有写入权限，且左侧选中了 Images Extractor |
+| `Configure GitHub Actions repository secrets` | 按 D 步补齐提示中的名字，注意下划线 |
+| `redirect_uri_mismatch` | 检查 B 步的网址，确保没多空格或斜杠，Playground 勾选了使用自己的凭据 |
+| `invalid_grant` 或 `401` | 授权可能已失效。外部应用处于测试模式时，此权限的刷新令牌通常 7 天过期。重做 C 步，再更新刷新令牌 |
+| `download quota exceeded` | Google 限制了下载。稍后再试，可能需要 24 小时；不要连续重跑 |
+| 其他 `403` 或 `404` | 用授权的账号确认文件仍在且允许下载，再检查 API 是否启用、分享链接是否完整 |
+| `HTML page`、`No valid ZIP` 或只有 2 KB | 下载到的可能是网页而非固件。检查直链是否过期、是否需要登录，以及文件是否确实为 ZIP |
+| 找不到 AP 或镜像 | 检查是否选了包含 AP 包的三星完整固件，以及机型是否有你勾选的分区 |
 
-This project is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) - personal and non-commercial use only.
+## 来源、许可与致谢
 
-**Distribution Restriction:** Redistribution of this software, modified or unmodified, is ONLY permitted via GitHub's official fork mechanism from this repository. Direct copying, re-uploading, or creating standalone repositories of this code is prohibited.
+本版本基于 [Xiatsuma/SamFWDumper](https://github.com/Xiatsuma/SamFWDumper)，调整了提取选项和 Google Drive 下载方式。仅限个人及非商业用途，详见 [PolyForm Noncommercial License 1.0.0](LICENSE)。商业授权请联系原作者。
 
-See the [LICENSE](LICENSE) file for the full terms.
-For commercial licensing inquiries, contact the repository owner via GitHub.
+Required Notice: Copyright (C) 2026 Xiatsuma (https://github.com/Xiatsuma)
 
-## Tools Used
+原作者关于分发的说明：无论是否修改，仅允许通过原仓库的 GitHub 官方 fork 机制再分发；禁止直接复制、重新上传或建立独立仓库。
 
-This project relies on several open-source tools:
+感谢 [SamFW](https://samfw.com) 提供固件来源，感谢 [Ravindu Deshan](https://github.com/ravindu644)、[DevCatowa](https://github.com/DevCat3)、[QOS3](https://github.com/QOS3) 和 [MRX7014](https://github.com/mrx7014) 的贡献与支持。
+
+<details>
+<summary>使用的开源工具和第三方服务</summary>
 
 - [nmeum/android-tools](https://github.com/nmeum/android-tools) (Apache-2.0) - simg2img, img2simg, ext2simg, append2simg
 - [LonelyFool/lpunpack_and_lpmake](https://github.com/LonelyFool/lpunpack_and_lpmake) (Apache-2.0) - lpunpack, lpdump, lpmake
-- [sekaiacg/erofs-utils](https://github.com/sekaiacg/erofs-utils) (GPL-2.0/Apache-2.0) - EROFS filesystem tools
+- [sekaiacg/erofs-utils](https://github.com/sekaiacg/erofs-utils) (GPL-2.0/Apache-2.0) - EROFS 文件系统工具
 - [AOSP platform/external/avb](https://android.googlesource.com/platform/external/avb) (Apache-2.0) - avbtool
 - [AOSP platform/external/e2fsprogs](https://android.googlesource.com/platform/external/e2fsprogs) (Apache-2.0) - e2fsdroid, mke2fs.android
 - [AOSP platform/external/f2fs-tools](https://android.googlesource.com/platform/external/f2fs-tools) (Apache-2.0) - make_f2fs, sload_f2fs
 - [AOSP platform/system/tools/mkbootimg](https://android.googlesource.com/platform/system/tools/mkbootimg) (Apache-2.0) - mkbootimg, unpack_bootimg, repack_bootimg
 - [AOSP platform/system/libufdt](https://android.googlesource.com/platform/system/libufdt) (Apache-2.0) - mkdtboimg
 - [tytso/e2fsprogs](https://github.com/tytso/e2fsprogs) (GPL-2.0/LGPL-2.1) - debugfs
-- [tukaani/xz](https://github.com/tukaani-project/xz) (LGPL-2.1/GPL-2.0) - xz compression
-- [lz4](https://github.com/lz4/lz4) (BSD-2-Clause) - LZ4 compression
+- [tukaani/xz](https://github.com/tukaani-project/xz) (LGPL-2.1/GPL-2.0) - xz 压缩
+- [lz4](https://github.com/lz4/lz4) (BSD-2-Clause) - LZ4 压缩
 
-Upload integration via [GoFile API](https://gofile.io/api).
+上传服务： [GoFile API](https://gofile.io/api).
 
-## Credits
-
-<div align="center">
-
-<a href="https://samfw.com" target="_blank"><img src="https://img.shields.io/badge/🌐_SamFW-Firmware_Source-181717?style=for-the-badge&labelColor=1428A0" alt="SamFW"></a><br>
-<sub>The platform that makes firmware accessible to everyone. The backbone this project stands on.</sub>
-
----
-
-<table>
-<tr>
-<td colspan="3" align="center">
-<br>
-<a href="https://github.com/ravindu644" target="_blank">
-<img src="https://github.com/ravindu644.png" width="64" height="64" style="border-radius:50%"><br>
-<b>Ravindu Deshan</b>
-</a><br>
-<sub>Senior Developer - For regularly reviewing the entire repository structure, ensuring everything is solid, and bringing seasoned expertise that keeps this project on the right track.</sub>
-</td>
-</tr>
-<tr>
-<td align="center" width="200">
-<a href="https://github.com/DevCat3" target="_blank">
-<img src="https://github.com/DevCat3.png" width="64" height="64" style="border-radius:50%"><br>
-<b>DevCatowa</b>
-</a><br>
-<sub>For helping in writing scripts that shaped the soul of this repo. an inspiring catowa. </sub>
-</td>
-<td align="center" width="200">
-<a href="https://github.com/QOS3" target="_blank">
-<img src="https://github.com/QOS3.png" width="64" height="64" style="border-radius:50%"><br>
-<b>QOS3</b>
-</a><br>
-<sub>For being our كطري </sub>
-</td>
-<td align="center" width="200">
-<a href="https://github.com/mrx7014" target="_blank">
-<img src="https://github.com/mrx7014.png" width="64" height="64" style="border-radius:50%"><br>
-<b>MRX7014</b>
-</a><br>
-<sub>For the extraordinary commitment of being alive. Truly, it's enough we see you. </sub>
-</td>
-</tr>
-</table>
-
-</div>
-
----
-
-Copyright © 2026 Xiatsuma
+</details>
