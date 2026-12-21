@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: 'Firmware ZIP URL (direct link or public Google Drive)'
+        description: 'Firmware ZIP URL (direct link or Google Drive via OAuth)'
         required: true
       compression:
         description: 'Compression level'
@@ -65,7 +65,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            python3-venv wget \
+            python3 wget \
             jq \
             xz-utils \
             lz4 \
@@ -79,6 +79,9 @@ jobs:
 
       - name: Run Dump Script
         env:
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
           FIRMWARE_URL: ${{ inputs.url }}
         run: |
           PARTITIONS=""
