@@ -47,20 +47,75 @@ for PART in $SELECTED_PARTITIONS; do
 done
 
 echo ""; echo "[1/5] Downloading..."
-wget --no-check-certificate --content-disposition "$URL" 2>&1 | tail -3
-ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -1)
-[ ! -f "$ZIP_FILE" ] && { echo "❌ Download failed"; exit 1; }
-FILESIZE=$(stat -c%s "$ZIP_FILE")
-[ "$FILESIZE" -eq 0 ] && { echo "❌ Empty file"; exit 1; }
-echo "✅ Downloaded: $(numfmt --to=iec $FILESIZE)"
+DOWNLOAD_DIR=$(mktemp -d "$PWD/.firmware.XXXXXXXX")
+trap 'rm -rf -- "$DOWNLOAD_DIR"' EXIT
+mkdir "$DOWNLOAD_DIR/files"
+DRIVE_ID=$(python3 - "$URL" <<'PYTHON'
+import re, sys
+from urllib.parse import urlsplit, parse_qs
+url = urlsplit(sys.argv[1])
+if url.scheme not in ('https', 'http') or not url.hostname:
+    sys.exit('Expected an HTTP(S) firmware link')
+if url.hostname in ('drive.google.com', 'drive.usercontent.google.com', 'docs.google.com'):
+    match = re.search(r'/file/d/([\w-]+)', url.path)
+    ident = match[1] if match else parse_qs(url.query).get('id', [''])[0]
+    if not re.fullmatch(r'[a-zA-Z0-9_-]+', ident):
+        sys.exit('Expected a Google Drive file link, not a folder')
+    print(ident)
+PYTHON
+)
+if [[ -n "$DRIVE_ID" ]]; then
+  echo 'Downloading public Google Drive file by ID...'
+  python3 -m venv "$DOWNLOAD_DIR/venv"
+  "$DOWNLOAD_DIR/venv/bin/python" -m pip install -q 'gdown==5.2.0'
+  (cd "$DOWNLOAD_DIR/files" && "$DOWNLOAD_DIR/venv/bin/python" - "$DRIVE_ID" <<'PYTHON'
+import sys, time, gdown, requests
+for attempt in range(3):
+    try:
+        if not gdown.download(id=sys.argv[1], quiet=True, use_cookies=False):
+            sys.exit('Drive download failed; check public sharing and download quota.')
+        break
+    except requests.RequestException:
+        if attempt == 2:
+            sys.exit('Google Drive network error after three attempts')
+        time.sleep(2 ** attempt)
+    except gdown.exceptions.FileURLRetrievalError:
+        sys.exit('Drive did not provide a file. Check public access, file ID and quota.')
+PYTHON
+  )
+else
+  wget -q --tries=3 --timeout=90 --retry-on-http-error=429,500,502,503,504 \
+    --content-disposition -P "$DOWNLOAD_DIR/files" -- "$URL" || {
+    echo 'Direct download failed; check URL, expiry and network access.'; exit 1;
+  }
+fi
+ZIP_PATH=$(python3 - "$DOWNLOAD_DIR/files" <<'PYTHON'
+import pathlib, sys, zipfile
+files = [p for p in pathlib.Path(sys.argv[1]).iterdir() if p.is_file()]
+for p in files:
+    if zipfile.is_zipfile(p):
+        print(p)
+        break
+else:
+    for p in files:
+        with p.open('rb') as f:
+            kind = 'HTML page' if b'<html' in f.read(1024).lower() else 'non-ZIP response'
+        print(f'{kind} ({p.stat().st_size} bytes)', file=sys.stderr)
+    sys.exit('No valid ZIP. Check link expiry, sharing permissions and quota.')
+PYTHON
+)
+ZIP_FILE=${ZIP_PATH##*/}
+echo "Downloaded ZIP: $(du -h "$ZIP_PATH" | cut -f1)"
 
 CSC_CODE=$(echo "$ZIP_FILE" | sed 's/\.zip$//' | tr '_' '\n' | grep -E '^[A-Z]{3}$' | grep -v -E '^(COM|SAM|FAC)$' | head -1)
 AP_CODE=$(echo "$ZIP_FILE" | sed 's/\.zip$//' | tr '_' '\n' | grep -E '^[A-Z][A-Z0-9]{11,}$' | head -1)
+CSC_CODE=${CSC_CODE:-Unknown}
+AP_CODE=${AP_CODE:-Unknown}
 echo "$CSC_CODE" > csc_code.txt
 echo "$AP_CODE" > ap_code.txt
 echo "Firmware: $AP_CODE | CSC: $CSC_CODE"
 
-mv "$ZIP_FILE" firmware.zip
+mv -- "$ZIP_PATH" firmware.zip
 
 echo ""; echo "[2/5] Extracting ZIP..."
 unzip -o "firmware.zip" >/dev/null 2>&1
@@ -94,12 +149,12 @@ for PART in $SELECTED_PARTITIONS; do
   FILE=$(find . -maxdepth 1 \( -name "${PART}.img.lz4" -o -name "${PART}.img" -o -name "${PART}_a.img.lz4" -o -name "${PART}_a.img" -o -name "${PART}_b.img.lz4" -o -name "${PART}_b.img" \) | head -n 1)
   if [ -n "$FILE" ] && [ -f "$FILE" ]; then
     echo "    ✓ Found: $(basename "$FILE")"
-    
+
     if [[ "$FILE" == *.lz4 ]]; then
       lz4 -d "$FILE" "${FILE%.lz4}" 2>/dev/null || true
       FILE="${FILE%.lz4}"
     fi
-    
+
     BASENAME=$(basename "$FILE")
     if xz $XZ_FLAGS -T0 "$FILE" 2>/dev/null; then
       mv "${FILE}.xz" "processed/${BASENAME}.xz"
@@ -112,13 +167,13 @@ done
 SUPER_FILE=$(find . -maxdepth 1 -name "super.img*" | head -n 1)
 if $NEED_SUPER && [ -n "$SUPER_FILE" ] && [ -f "$SUPER_FILE" ]; then
   echo ""; echo "  Extracting super.img..."
-  
+
   if [[ "$SUPER_FILE" == *.lz4 ]]; then
     echo "    Decompressing LZ4..."
     lz4 -d "$SUPER_FILE" "super.img" 2>/dev/null || { echo "    ❌ LZ4 failed"; exit 1; }
     SUPER_FILE="super.img"
   fi
-  
+
   if file "$SUPER_FILE" 2>/dev/null | grep -q "sparse"; then
     echo "    Converting sparse image..."
     if command -v simg2img &>/dev/null; then
@@ -131,17 +186,17 @@ if $NEED_SUPER && [ -n "$SUPER_FILE" ] && [ -f "$SUPER_FILE" ]; then
     fi
     [ -f "super.raw.img" ] && SUPER_FILE="super.raw.img"
   fi
-  
+
   echo "    Extracting dynamic partitions..."
   mkdir -p super_dump
-  
+
   if [ -f "tools/android-tools/lpunpack" ]; then
     tools/android-tools/lpunpack "$SUPER_FILE" super_dump 2>/dev/null || { echo "      ❌ lpunpack failed"; exit 1; }
   else
     echo "      ❌ lpunpack not found"
     exit 1
   fi
-  
+
   echo "    Compressing ONLY selected partitions..."
   for PART in $SELECTED_PARTITIONS; do
     for SUFFIX in "_a" "" "_b"; do
@@ -158,7 +213,7 @@ if $NEED_SUPER && [ -n "$SUPER_FILE" ] && [ -f "$SUPER_FILE" ]; then
       fi
     done
   done
-  
+
   rm -rf super_dump super.img super.raw.img
 elif $NEED_SUPER; then
   echo "  ⚠️ super.img not found"
