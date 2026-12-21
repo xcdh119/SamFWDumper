@@ -65,30 +65,90 @@ if url.hostname in ('drive.google.com', 'drive.usercontent.google.com', 'docs.go
 PYTHON
 )
 if [[ -n "$DRIVE_ID" ]]; then
-  echo 'Downloading public Google Drive file by ID...'
-  python3 -m venv "$DOWNLOAD_DIR/venv"
-  "$DOWNLOAD_DIR/venv/bin/python" -m pip install -q 'gdown==5.2.0'
-  (cd "$DOWNLOAD_DIR/files" && "$DOWNLOAD_DIR/venv/bin/python" - "$DRIVE_ID" <<'PYTHON'
-import sys, time, gdown, requests
-for attempt in range(3):
-    try:
-        if not gdown.download(id=sys.argv[1], quiet=True, use_cookies=False):
-            sys.exit('Drive download failed; check public sharing and download quota.')
-        break
-    except requests.RequestException:
-        if attempt == 2:
-            sys.exit('Google Drive network error after three attempts')
+  echo 'Downloading via Google Drive API v3 (OAuth)...'
+  python3 - "$DRIVE_ID" "$DOWNLOAD_DIR/files" <<'PYTHON'
+import json, os, pathlib, re, shutil, sys, time
+from http.client import IncompleteRead
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit, parse_qs
+from urllib.request import Request, urlopen
+
+file_id, directory = sys.argv[1:]
+keys = ('GDRIVE_CLIENT_ID', 'GDRIVE_CLIENT_SECRET', 'GDRIVE_REFRESH_TOKEN')
+missing = [k for k in keys if not os.getenv(k)]
+if missing:
+    sys.exit('Configure GitHub Actions repository secrets: ' + ', '.join(missing))
+
+
+def fetch(req, dest=None):
+    for attempt in range(3):
+        try:
+            with urlopen(req, timeout=120) as response:
+                if dest is None:
+                    return json.load(response)
+                with dest.open('wb') as out:
+                    shutil.copyfileobj(response, out, 1024 * 1024)
+                    size = response.headers.get('Content-Length')
+                    if size and out.tell() != int(size):
+                        raise ConnectionError('Incomplete download')
+                return
+        except HTTPError as exc:
+            try:
+                error = json.loads(exc.read(65536)).get('error')
+                reason = error if isinstance(error, str) else error['errors'][0]['reason']
+            except (ValueError, AttributeError, TypeError, KeyError, IndexError):
+                reason = 'unknown'
+            if not isinstance(reason, str) or not re.fullmatch('[A-Za-z0-9_]{1,80}', reason):
+                reason = 'unknown'
+            if reason == 'downloadQuotaExceeded':
+                sys.exit('Drive download quota exceeded. Try later.')
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 2:
+                hint = {400: 'Check OAuth client and refresh token.',
+                        401: 'Renew OAuth authorization.',
+                        403: 'Check Drive API, scope, download permissions and quota.',
+                        404: 'Check file ID and account access.'}.get(exc.code, '')
+                sys.exit(f'Google API HTTP {exc.code}: {reason}. {hint}')
+        except (URLError, TimeoutError, ConnectionError, IncompleteRead):
+            if attempt == 2:
+                sys.exit('Google API network failure after three attempts')
         time.sleep(2 ** attempt)
-    except gdown.exceptions.FileURLRetrievalError:
-        sys.exit('Drive did not provide a file. Check public access, file ID and quota.')
+
+
+form = dict(zip(('client_id', 'client_secret', 'refresh_token'), (os.environ[k] for k in keys)))
+form['grant_type'] = 'refresh_token'
+token = fetch(Request('https://oauth2.googleapis.com/token', data=urlencode(form).encode())).get('access_token')
+if not token:
+    sys.exit('OAuth did not return an access token')
+base = 'https://www.googleapis.com/drive/v3/files/' + file_id + '?supportsAllDrives=true&'
+resource = parse_qs(urlsplit(os.getenv('FIRMWARE_URL', '')).query).get('resourcekey', [''])[0]
+
+
+def drive_request(params):
+    req = Request(base + params)
+    # Never forward credentials to a redirect destination.
+    req.add_unredirected_header('Authorization', 'Bearer ' + token)
+    if re.fullmatch('[A-Za-z0-9_-]+', resource):
+        req.add_unredirected_header('X-Goog-Drive-Resource-Keys', file_id + '/' + resource)
+    return req
+
+
+meta = fetch(drive_request('fields=name,size,capabilities(canDownload)'))
+if not meta.get('capabilities', {}).get('canDownload', True):
+    sys.exit('Drive account does not have download permission')
+name = re.sub(r'[^A-Za-z0-9_.-]', '_', meta['name']).strip('.')[:220] or 'firmware.zip'
+dest = pathlib.Path(directory) / name
+fetch(drive_request('alt=media'), dest)
+if 'size' in meta and dest.stat().st_size != int(meta['size']):
+    sys.exit('Incomplete Google Drive file')
 PYTHON
-  )
 else
+  unset GDRIVE_CLIENT_ID GDRIVE_CLIENT_SECRET GDRIVE_REFRESH_TOKEN
   wget -q --tries=3 --timeout=90 --retry-on-http-error=429,500,502,503,504 \
     --content-disposition -P "$DOWNLOAD_DIR/files" -- "$URL" || {
     echo 'Direct download failed; check URL, expiry and network access.'; exit 1;
   }
 fi
+unset GDRIVE_CLIENT_ID GDRIVE_CLIENT_SECRET GDRIVE_REFRESH_TOKEN
 ZIP_PATH=$(python3 - "$DOWNLOAD_DIR/files" <<'PYTHON'
 import pathlib, sys, zipfile
 files = [p for p in pathlib.Path(sys.argv[1]).iterdir() if p.is_file()]
