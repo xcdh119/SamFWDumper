@@ -2,7 +2,7 @@
 
 把三星完整固件的 **ZIP 下载链接**粘贴到 GitHub，服务器就会帮你下载、解压，再把选中的文件打包给你。电脑不用装开发工具，也不用连接手机。**这不是刷机工具，不会修改手机。**
 
-[开始提取](https://github.com/xcdh119/SamFWDumper/actions/workflows/dump.yml) · [查看提取结果](https://github.com/xcdh119/SamFWDumper/releases) · [第一次用 Google 云端硬盘？先点这里](#drive)
+[开始提取](https://github.com/xcdh119/SamFWDumper/actions/workflows/dump.yml) · [查看提取结果](https://github.com/xcdh119/SamFWDumper/releases) · [第一次用 Google 云端硬盘？先点这里](#drive) · [7 天后令牌过期续期](#renew)
 
 > [!WARNING]
 > 只处理你有权使用和发布的固件。公开仓库的运行记录和发布结果可能被任何人看到。不要粘贴带登录凭据、临时令牌的长链接。即使仓库是私有的，上传到 GoFile 的文件也不受 GitHub 仓库权限保护。
@@ -86,6 +86,16 @@ https://www.googleapis.com/auth/drive.readonly
 
 保存后只能看到名称是正常的。确认三个名字都在，再回到[提取页面](https://github.com/xcdh119/SamFWDumper/actions/workflows/dump.yml)运行。不再使用时，可在 [Google 账号授权管理](https://myaccount.google.com/connections) 撤销授权，并删除对应的三个 Secrets。
 
+<a id="renew"></a>
+### E. 7 天后令牌过期怎么续期？
+
+外部应用处于测试模式时，`GDRIVE_REFRESH_TOKEN` 每 **7 天**会自动过期（运行日志会报 `400: invalid_grant` 或 `401`）。**不用重做 A、B 步**，前两项长期有效，只需重新拿一次刷新令牌并覆盖第三项：
+
+1. 准备好之前的 **Client ID** 和 **Client Secret**。如果忘了保存密钥（GitHub 保存后无法查看明文），打开 [Google Cloud 客户端页面](https://console.cloud.google.com/auth/clients)（顶部确认选对项目）点进原来的 Web 客户端：复制客户端 ID，再点「添加密钥」生成新密钥，稍后把 GitHub 里的 `GDRIVE_CLIENT_SECRET` 一并更新即可。
+2. 打开 [OAuth 2.0 Playground](https://developers.google.com/oauthplayground/)，点右上角齿轮：**Access type** 选 `Offline`，**Force prompt** 选 `Consent Screen`（强制弹出同意页，确保返回新的刷新令牌），勾选 **Use your own OAuth credentials** 并填入 ID 和密钥，关闭设置面板。
+3. 在左侧 **Step 1** 底部输入框粘贴 `https://www.googleapis.com/auth/drive.readonly`，点 **Authorize APIs**，选测试用户里的 Google 账号完成授权；跳到 **Step 2** 后点 **Exchange authorization code for tokens**，复制新的 **Refresh token**（不是 Access token）。
+4. 打开 [本仓库的 Actions Secrets 设置](https://github.com/xcdh119/SamFWDumper/settings/secrets/actions)，找到 `GDRIVE_REFRESH_TOKEN` 点右侧**铅笔图标（编辑）**，粘贴新值并点 **Update secret** 保存即可。
+
 ## 出现红叉怎么办？
 
 点开失败的任务 → **dump** → 展开带红叉的步骤，读最后几行。不要只看 `exit code 1`，具体原因通常在它上面。
@@ -95,7 +105,7 @@ https://www.googleapis.com/auth/drive.readonly
 | 找不到 Run workflow | 确认已登录、仓库已启用 Actions、你有写入权限，且左侧选中了 Images Extractor |
 | `Configure GitHub Actions repository secrets` | 按 D 步补齐提示中的名字，注意下划线 |
 | `redirect_uri_mismatch` | 检查 B 步的网址，确保没多空格或斜杠，Playground 勾选了使用自己的凭据 |
-| `invalid_grant` 或 `401` | 授权可能已失效。外部应用处于测试模式时，此权限的刷新令牌通常 7 天过期。重做 C 步，再更新刷新令牌 |
+| `invalid_grant` 或 `401` | 授权可能已失效。外部应用处于测试模式时，此权限的刷新令牌通常 7 天过期。按 [E 步](#renew)重新获取并更新 `GDRIVE_REFRESH_TOKEN` |
 | `download quota exceeded` | Google 限制了下载。稍后再试，可能需要 24 小时；不要连续重跑 |
 | 其他 `403` 或 `404` | 用授权的账号确认文件仍在且允许下载，再检查 API 是否启用、分享链接是否完整 |
 | `HTML page`、`No valid ZIP` 或只有 2 KB | 下载到的可能是网页而非固件。检查直链是否过期、是否需要登录，以及文件是否确实为 ZIP |
